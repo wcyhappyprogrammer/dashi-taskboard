@@ -29,6 +29,7 @@ import {
   getTaskboardRevision,
   getWorkflowWorkspace,
   getTaskboardMetadata,
+  listAiChatThreads,
   listDevelopmentContexts,
   listDeviceWorkspaces,
   listProjects,
@@ -614,6 +615,26 @@ function LocalRealtimeSync({
   return null;
 }
 
+const AI_CHAT_PROVIDER_IDS = new Set<string>([
+  "codex",
+  "claude-code",
+  "cursor-cli",
+  "anthropic",
+  "deepseek",
+  "kimi",
+  "volcengine",
+  "aliyun",
+  "tencent",
+]);
+
+function providerIdFromAgentActor(authorId?: string | null): AiChatProviderId | null {
+  if (!authorId) return null;
+  if (authorId === "codex-agent") return "codex";
+  if (!authorId.endsWith("-agent")) return null;
+  const providerId = authorId.slice(0, -"-agent".length);
+  return AI_CHAT_PROVIDER_IDS.has(providerId) ? providerId as AiChatProviderId : null;
+}
+
 export function App() {
   const query = useMemo(() => new URLSearchParams(window.location.search), []);
   const embedded = query.get("host") === "codex";
@@ -645,6 +666,7 @@ export function App() {
     return null;
   });
   const [editor, setEditor] = useState<EditorState | null>(null);
+  const [aiChatFocus, setAiChatFocus] = useState<{ threadId: string; nonce: number } | null>(null);
   const [detailTaskIdentifier, setDetailTaskIdentifier] = useState<string | null>(
     () => readIssueIdentifier(window.location.search),
   );
@@ -1592,22 +1614,24 @@ export function App() {
 
   const columnVisibility = columnVisibilityByProject[selectedProjectId];
 
+  const statusVisibility = useMemo(() => {
+    return Object.fromEntries(TASK_STATUSES.map((status) => {
+      const explicit = columnVisibility?.[status];
+      const visible = typeof explicit === "boolean"
+        ? explicit
+        : (tasksByStatus[status].length === 0 ? showEmptyColumns : true);
+      return [status, visible];
+    })) as Record<TaskStatus, boolean>;
+  }, [columnVisibility, showEmptyColumns, tasksByStatus]);
+
   const visibleStatuses = useMemo(
-    () => TASK_STATUSES.filter((status) => (
-      tasksByStatus[status].length === 0
-        ? showEmptyColumns
-        : (columnVisibility?.[status] ?? true)
-    )),
-    [columnVisibility, showEmptyColumns, tasksByStatus],
+    () => TASK_STATUSES.filter((status) => statusVisibility[status]),
+    [statusVisibility],
   );
 
   const hiddenStatuses = useMemo(
-    () => TASK_STATUSES.filter((status) => (
-      tasksByStatus[status].length === 0
-        ? !showEmptyColumns
-        : !(columnVisibility?.[status] ?? true)
-    )),
-    [columnVisibility, showEmptyColumns, tasksByStatus],
+    () => TASK_STATUSES.filter((status) => !statusVisibility[status]),
+    [statusVisibility],
   );
 
   function updateShowEmptyColumns(show: boolean) {
@@ -1616,7 +1640,7 @@ export function App() {
   }
 
   function updateColumnVisibility(status: TaskStatus, visible: boolean) {
-    if (!selectedProjectId || tasksByStatus[status].length === 0) return;
+    if (!selectedProjectId) return;
     setColumnVisibilityByProject((current) => {
       const next = {
         ...current,
@@ -1915,13 +1939,51 @@ export function App() {
     }
   }
 
-  function openThread(threadId: string) {
+  function openThread(threadId: string, context?: { issueId?: string | null; authorId?: string | null }) {
+    const normalized = threadId.trim();
+    if (!normalized) return;
     if (embedded && window.parent !== window) {
-      window.parent.postMessage({ type: "taskboard:open-thread", payload: { threadId } }, "*");
+      window.parent.postMessage({ type: "taskboard:open-thread", payload: { threadId: normalized } }, "*");
       return;
     }
-
-    window.location.assign(`codex://threads/${encodeURIComponent(threadId.trim())}`);
+    if (!localAiChatAvailable) {
+      window.location.assign(`codex://threads/${encodeURIComponent(normalized)}`);
+      return;
+    }
+    void listAiChatThreads().then((threads) => {
+      const exact = threads.find((thread) => (
+        thread.id === normalized
+        || thread.providerSessionId === normalized
+        || thread.codexThreadId === normalized
+      ));
+      if (exact?.provider === "codex") {
+        const codexThreadId = exact.codexThreadId || exact.providerSessionId || normalized;
+        window.location.assign(`codex://threads/${encodeURIComponent(codexThreadId)}`);
+        return;
+      }
+      if (exact) {
+        setAiChatFocus({ threadId: exact.id, nonce: Date.now() });
+        return;
+      }
+      const providerHint = providerIdFromAgentActor(context?.authorId);
+      const issueThreads = context?.issueId
+        ? threads.filter((thread) => thread.origin.issueId === context.issueId)
+        : [];
+      const hinted = providerHint
+        ? issueThreads.filter((thread) => thread.provider === providerHint)
+        : [];
+      const candidates = hinted.length > 0
+        ? hinted
+        : issueThreads.filter((thread) => thread.provider !== "codex");
+      const match = [...candidates].sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))[0];
+      if (match) {
+        setAiChatFocus({ threadId: match.id, nonce: Date.now() });
+        return;
+      }
+      window.location.assign(`codex://threads/${encodeURIComponent(normalized)}`);
+    }).catch(() => {
+      window.location.assign(`codex://threads/${encodeURIComponent(normalized)}`);
+    });
   }
 
   function expandCodexSidebar() {
@@ -2410,7 +2472,12 @@ export function App() {
             />
             <BoardSettingsMenu
               showEmptyColumns={showEmptyColumns}
+              columns={TASK_STATUSES.map((status) => ({
+                status,
+                visible: statusVisibility[status],
+              }))}
               onShowEmptyColumnsChange={updateShowEmptyColumns}
+              onColumnVisibilityChange={updateColumnVisibility}
             />
             {(search || activeFilterCount > 0) && (
               <button
@@ -2682,6 +2749,7 @@ export function App() {
         available={localAiChatAvailable}
         projectId={selectedProjectId || null}
         issueId={detailTaskId}
+        focusThread={aiChatFocus}
       />
 
       <div className="sr-only" role="status" aria-live="polite">{announcement}</div>

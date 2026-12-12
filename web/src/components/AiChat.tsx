@@ -58,6 +58,7 @@ interface AiChatProps {
   available: boolean;
   projectId: string | null;
   issueId: string | null;
+  focusThread?: { threadId: string; nonce: number } | null;
 }
 
 type MenuName = "model" | "provider-list" | "model-list" | "effort-list" | "sandbox" | null;
@@ -959,7 +960,7 @@ function OptionMenu({
   );
 }
 
-export function AiChat({ available, projectId, issueId }: AiChatProps) {
+export function AiChat({ available, projectId, issueId, focusThread = null }: AiChatProps) {
   const [panelOpen, setPanelOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [menu, setMenu] = useState<MenuName>(null);
@@ -1013,6 +1014,12 @@ export function AiChat({ available, projectId, issueId }: AiChatProps) {
     selectedThreadRef.current = threadId;
     setSelectedThreadId(threadId);
   }, []);
+
+  useEffect(() => {
+    if (!focusThread) return;
+    selectThread(focusThread.threadId);
+    setPanelOpen(true);
+  }, [focusThread, selectThread]);
 
   useEffect(() => {
     selectedThreadRef.current = selectedThreadId;

@@ -90,7 +90,10 @@ interface TaskDetailProps {
     type: IssueRelationType,
     relatedTaskId: string,
   ) => Promise<RelationMutationResult>;
-  onOpenThread: (threadId: string) => void;
+  onOpenThread: (
+    threadId: string,
+    context?: { issueId?: string | null; authorId?: string | null },
+  ) => void;
   onOpenInThread: (task: Task) => void;
   openingThread: boolean;
   onError: (message: string | null) => void;
@@ -162,17 +165,24 @@ function DescriptionDocument({ value }: { value: string }) {
 
 function ConversationLink({
   threadId,
+  issueId,
+  authorId,
   onOpen,
 }: {
   threadId: string;
-  onOpen: (threadId: string) => void;
+  issueId?: string;
+  authorId?: string;
+  onOpen: (
+    threadId: string,
+    context?: { issueId?: string | null; authorId?: string | null },
+  ) => void;
 }) {
   return (
     <button
       className="issue-conversation-link"
       type="button"
       title={`查看对话 ${threadId}`}
-      onClick={() => onOpen(threadId)}
+      onClick={() => onOpen(threadId, { issueId, authorId })}
     >
       <LinearIcon name="conversation" />
       <strong>查看对话</strong>
@@ -645,7 +655,12 @@ export function TaskDetail({
                 )}
                 {currentTask.threadId && (
                   <div className="issue-conversation-list" aria-label="处理此议题的对话">
-                    <ConversationLink threadId={currentTask.threadId} onOpen={onOpenThread} />
+                    <ConversationLink
+                      threadId={currentTask.threadId}
+                      issueId={currentTask.id}
+                      authorId={currentTask.assignee.type === "agent" ? currentTask.assignee.id : undefined}
+                      onOpen={onOpenThread}
+                    />
                   </div>
                 )}
               </div>
@@ -883,7 +898,12 @@ export function TaskDetail({
                       )}
                       {comment.threadId && (
                         <div className="comment-conversation-link">
-                          <ConversationLink threadId={comment.threadId} onOpen={onOpenThread} />
+                          <ConversationLink
+                            threadId={comment.threadId}
+                            issueId={currentTask.id}
+                            authorId={comment.authorId}
+                            onOpen={onOpenThread}
+                          />
                         </div>
                       )}
                     </div>

@@ -24,7 +24,10 @@ interface TaskCardProps {
   onMove: (task: Task, status: TaskStatus) => void;
   onDragStart: (task: Task, height: number) => void;
   onDragEnd: () => void;
-  onOpenThread: (threadId: string) => void;
+  onOpenThread: (
+    threadId: string,
+    context?: { issueId?: string | null; authorId?: string | null },
+  ) => void;
 }
 
 export function TaskCard({
@@ -158,7 +161,10 @@ export function TaskCard({
             type="button"
             aria-label={`查看对话 ${task.threadId}`}
             title={`查看对话 ${task.threadId}`}
-            onClick={stopThen(() => onOpenThread(task.threadId!))}
+            onClick={stopThen(() => onOpenThread(task.threadId!, {
+              issueId: task.id,
+              authorId: task.assignee.type === "agent" ? task.assignee.id : null,
+            }))}
           >
             <LinearIcon name="conversation" />
           </button>

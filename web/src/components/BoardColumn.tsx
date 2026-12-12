@@ -40,7 +40,10 @@ interface BoardColumnProps {
   onDragEnd: () => void;
   onDragEnter: (status: TaskStatus) => void;
   onDrop: (status: TaskStatus, taskId: string, beforeTaskId: string | null) => void;
-  onOpenThread: (threadId: string) => void;
+  onOpenThread: (
+    threadId: string,
+    context?: { issueId?: string | null; authorId?: string | null },
+  ) => void;
   onHide: (status: TaskStatus) => void;
 }
 
@@ -135,14 +138,12 @@ export function BoardColumn({
           <span className="task-count" aria-label={`${tasks.length} 个议题`}>{tasks.length}</span>
         </div>
         <div className="column-actions">
-          {tasks.length > 0 && (
-            <ColumnVisibilityMenu
-              label={details.label}
-              action="hide"
-              className="icon-button column-menu"
-              onAction={() => onHide(status)}
-            />
-          )}
+          <ColumnVisibilityMenu
+            label={details.label}
+            action="hide"
+            className="icon-button column-menu"
+            onAction={() => onHide(status)}
+          />
           <button
             type="button"
             className="icon-button add-task-button"

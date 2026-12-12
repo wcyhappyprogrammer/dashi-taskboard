@@ -32,6 +32,7 @@ import {
   createInlineMediaSegments,
   InlineMediaComposer,
   inlineMediaImages,
+  inlineMediaText,
   serializeInlineMedia,
   type InlineMediaSegment,
   type PendingInlineImage,
@@ -134,6 +135,7 @@ export function TaskEditor({
   const [error, setError] = useState<string | null>(null);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [attachments, setAttachments] = useState<File[]>([]);
+  const [discardPrompt, setDiscardPrompt] = useState<"backdrop" | "close" | null>(null);
 
   const developmentOptions = useMemo(() => {
     const options = [...developmentScan.contexts];
@@ -142,6 +144,49 @@ export function TaskEditor({
     }
     return options;
   }, [developmentContext, developmentScan.contexts]);
+
+  const dirty = useMemo(() => {
+    if (task) {
+      return title !== task.title
+        || description !== task.description
+        || status !== task.status
+        || priority !== task.priority
+        || actorKey(assignee) !== actorKey(task.assignee)
+        || selectedLabels.join("\0") !== task.labels.join("\0")
+        || workflowId !== (task.workflowId ?? "")
+        || contextValue(developmentContext) !== contextValue(task.developmentContext)
+        || dueDate !== (task.dueDate ?? "")
+        || JSON.stringify(recurrence) !== JSON.stringify(task.recurrence ?? null);
+    }
+    return title.trim().length > 0
+      || inlineMediaText(descriptionSegments).trim().length > 0
+      || inlineMediaImages(descriptionSegments).length > 0
+      || attachments.length > 0
+      || selectedLabels.length > 0
+      || status !== initialStatus
+      || priority !== "none"
+      || actorKey(assignee) !== actorKey(currentUser)
+      || workflowId !== ""
+      || developmentContext !== null
+      || dueDate !== ""
+      || recurrence !== null;
+  }, [
+    assignee,
+    attachments.length,
+    currentUser,
+    description,
+    descriptionSegments,
+    developmentContext,
+    dueDate,
+    initialStatus,
+    priority,
+    recurrence,
+    selectedLabels,
+    status,
+    task,
+    title,
+    workflowId,
+  ]);
 
   const workflowAvailable = !workflowId || workflows.some((workflow) => workflow.id === workflowId);
   const assigneeOptions = [task?.assignee, currentUser, CODEX_AGENT_ACTOR]
@@ -222,6 +267,23 @@ export function TaskEditor({
     setMenu(null);
   }
 
+  function requestClose(source: "escape" | "button" | "backdrop") {
+    if (saving) return;
+    if (!dirty) {
+      onCancel();
+      return;
+    }
+    if (source === "backdrop") {
+      if (discardPrompt !== "close") setDiscardPrompt("backdrop");
+      return;
+    }
+    if (source === "escape" && discardPrompt === "close") {
+      setDiscardPrompt(null);
+      return;
+    }
+    setDiscardPrompt("close");
+  }
+
   return (
     <dialog
       ref={dialogRef}
@@ -229,13 +291,19 @@ export function TaskEditor({
       aria-labelledby="task-dialog-title"
       onCancel={(event) => {
         event.preventDefault();
-        if (!saving) onCancel();
+        requestClose("escape");
       }}
       onClick={(event) => {
-        if (event.target === event.currentTarget && !saving) onCancel();
+        if (event.target === event.currentTarget) requestClose("backdrop");
       }}
     >
-      <form className="task-form" onSubmit={handleSubmit}>
+      <form
+        className="task-form"
+        onSubmit={handleSubmit}
+        onInput={() => {
+          if (discardPrompt === "backdrop") setDiscardPrompt(null);
+        }}
+      >
         <header className="dialog-header">
           <div className="dialog-context">
             <strong id="task-dialog-title">{task ? task.identifier : "新建议题"}</strong>
@@ -244,7 +312,7 @@ export function TaskEditor({
             <button type="button" className="icon-button dialog-expand" aria-label={expanded ? "收起编辑器" : "展开编辑器"} onClick={() => setExpanded((current) => !current)}>
               <LinearIcon name="expand" />
             </button>
-            <button type="button" className="icon-button dialog-close" onClick={onCancel} disabled={saving} aria-label="关闭编辑器">
+            <button type="button" className="icon-button dialog-close" onClick={() => requestClose("button")} disabled={saving} aria-label="关闭编辑器">
               <LinearIcon name="close" />
             </button>
           </div>
@@ -389,6 +457,18 @@ export function TaskEditor({
 
           {attachmentError && <div className="form-error" role="alert">{attachmentError}</div>}
           {error && <div className="form-error" role="alert">{error}</div>}
+          {discardPrompt === "backdrop" && (
+            <p className="dialog-discard-note" role="status">内容已保留。点右上角关闭才会退出。</p>
+          )}
+          {discardPrompt === "close" && (
+            <div className="dialog-discard" role="group" aria-label="放弃未保存的内容">
+              <span>关闭后，已填写的内容会丢失。</span>
+              <div>
+                <button className="button secondary" type="button" onClick={onCancel}>放弃内容</button>
+                <button className="button primary" type="button" onClick={() => setDiscardPrompt(null)}>继续编辑</button>
+              </div>
+            </div>
+          )}
 
           <footer className="dialog-footer">
             {!task && (

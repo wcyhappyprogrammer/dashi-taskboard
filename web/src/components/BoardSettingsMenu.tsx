@@ -1,15 +1,26 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import type { TaskStatus } from "../types";
+import { STATUS_DETAILS, StatusIcon } from "./BoardColumn";
 import { LinearIcon } from "./LinearIcon";
+
+interface BoardColumnSetting {
+  status: TaskStatus;
+  visible: boolean;
+}
 
 interface BoardSettingsMenuProps {
   showEmptyColumns: boolean;
+  columns: BoardColumnSetting[];
   onShowEmptyColumnsChange: (show: boolean) => void;
+  onColumnVisibilityChange: (status: TaskStatus, visible: boolean) => void;
 }
 
 export function BoardSettingsMenu({
   showEmptyColumns,
+  columns,
   onShowEmptyColumnsChange,
+  onColumnVisibilityChange,
 }: BoardSettingsMenuProps) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -103,6 +114,32 @@ export function BoardSettingsMenu({
           </button>
         </div>
       </section>
+      <section className="board-settings-section" aria-labelledby="board-columns-heading">
+        <h2 id="board-columns-heading">显示的列</h2>
+        {columns.map((column) => {
+          const details = STATUS_DETAILS[column.status];
+          return (
+            <div className="board-setting-row" key={column.status}>
+              <span className="board-setting-column">
+                <span className={`status-icon status-icon-${details.tone}`}>
+                  <StatusIcon status={column.status} />
+                </span>
+                {details.label}
+              </span>
+              <button
+                type="button"
+                className={`board-setting-switch${column.visible ? " is-on" : ""}`}
+                role="switch"
+                aria-checked={column.visible}
+                aria-label={`${column.visible ? "隐藏" : "显示"}${details.label}`}
+                onClick={() => onColumnVisibilityChange(column.status, !column.visible)}
+              >
+                <span aria-hidden="true" />
+              </button>
+            </div>
+          );
+        })}
+      </section>
     </div>,
     document.body,
   ) : null;
@@ -112,7 +149,7 @@ export function BoardSettingsMenu({
       <button
         ref={triggerRef}
         type="button"
-        className={`board-settings-trigger${open ? " is-open" : ""}${showEmptyColumns ? " is-active" : ""}`}
+        className={`board-settings-trigger${open ? " is-open" : ""}${showEmptyColumns || columns.some((column) => !column.visible) ? " is-active" : ""}`}
         aria-label="看板设置"
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -125,7 +162,7 @@ export function BoardSettingsMenu({
         }}
       >
         <LinearIcon name="displayOptions" />
-        {showEmptyColumns && <span className="board-settings-active-dot" aria-hidden="true" />}
+        {(showEmptyColumns || columns.some((column) => !column.visible)) && <span className="board-settings-active-dot" aria-hidden="true" />}
       </button>
       {menu}
     </>

@@ -1477,6 +1477,13 @@ kbd {
   font-weight: 500;
 }
 
+.board-setting-column {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
 .board-setting-copy {
   display: flex;
   flex-direction: column;
@@ -5993,6 +6000,29 @@ kbd {
 .task-form-dock > .form-error {
   margin-right: 20px;
   margin-left: 20px;
+}
+
+.dialog-discard-note,
+.dialog-discard {
+  margin: 8px 20px 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--surface-muted);
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.dialog-discard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dialog-discard > div {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 6px;
 }
 
 .task-form-dock .composer-popover {
