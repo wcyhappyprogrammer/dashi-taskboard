@@ -19,6 +19,10 @@ import { normalizeWorkflowSnapshot } from "../shared/workflow-control-flow.mjs";
 import { AiChatService } from "./ai-chat.mjs";
 import { loadDeviceWorkspaces } from "./ai-chat-catalog.mjs";
 import { createAiProviderConfigStore, PROVIDER_IDS } from "./ai-provider-config.mjs";
+import {
+  defaultCodexExecutableCandidates,
+  resolveCommandExecutable,
+} from "./ai-providers/shared.mjs";
 import { createLocalAutomationService } from "./local-automation.mjs";
 import { createLarkCliService } from "./lark-cli.mjs";
 import { createLarkNotifier } from "./lark-notifier.mjs";
@@ -1216,16 +1220,19 @@ async function scanDevelopmentContexts(workspacePath) {
     const rootResult = await execFileAsync("git", ["-C", workspacePath, "rev-parse", "--show-toplevel"], {
       timeout: 4_000,
       maxBuffer: 1024 * 1024,
+      windowsHide: true,
     });
     const root = rootResult.stdout.trim();
     const [branchesResult, worktreesResult] = await Promise.all([
       execFileAsync("git", ["-C", root, "for-each-ref", "--format=%(refname:short)", "refs/heads"], {
         timeout: 4_000,
         maxBuffer: 1024 * 1024,
+        windowsHide: true,
       }),
       execFileAsync("git", ["-C", root, "worktree", "list", "--porcelain"], {
         timeout: 4_000,
         maxBuffer: 1024 * 1024,
+        windowsHide: true,
       }),
     ]);
     const branches = branchesResult.stdout.split("\n").map((branch) => branch.trim()).filter(Boolean);
@@ -1246,6 +1253,7 @@ async function discoverSkills(codexExecutable, workspacePath) {
     const child = spawn(codexExecutable, ["app-server", "--stdio"], {
       cwd: workspacePath,
       stdio: ["pipe", "pipe", "ignore"],
+      windowsHide: true,
     });
     let settled = false;
     let buffer = "";
@@ -1359,6 +1367,7 @@ async function discoverMcpServers(codexExecutable) {
   const result = await execFileAsync(codexExecutable, ["mcp", "list", "--json"], {
     timeout: 8_000,
     maxBuffer: 2 * 1024 * 1024,
+    windowsHide: true,
   });
   const entries = JSON.parse(result.stdout);
   if (!Array.isArray(entries)) throw new Error("Codex returned an invalid MCP server list");
@@ -1381,9 +1390,12 @@ async function discoverMcpServers(codexExecutable) {
 }
 
 async function discoverWorkflowCapabilities(resolved, workspacePath) {
+  const codexExecutable = await resolveCommandExecutable(resolved.codexExecutable, {
+    candidates: defaultCodexExecutableCandidates(),
+  });
   const [skills, mcpServers] = await Promise.all([
-    discoverSkills(resolved.codexExecutable, workspacePath),
-    discoverMcpServers(resolved.codexExecutable),
+    discoverSkills(codexExecutable, workspacePath),
+    discoverMcpServers(codexExecutable),
   ]);
   return { skills, mcpServers };
 }
@@ -1409,6 +1421,7 @@ export function resolveServerOptions(options = {}) {
     skillPath: options.skillPath ?? path.join(PROJECT_ROOT, "skills", "manage-taskboard", "SKILL.md"),
     codexExecutable: options.codexExecutable ?? process.env.CODEX_EXECUTABLE ?? "codex",
     claudeExecutable: options.claudeExecutable ?? process.env.CLAUDE_EXECUTABLE ?? "claude",
+    cursorExecutable: options.cursorExecutable ?? process.env.CURSOR_EXECUTABLE ?? "agent",
     providerIds: options.providerIds ?? (
       typeof process.env.AI_PROVIDERS === "string" && process.env.AI_PROVIDERS.trim()
         ? process.env.AI_PROVIDERS.split(",").map((value) => value.trim()).filter(Boolean)
@@ -1468,6 +1481,7 @@ export function createTaskboardServer(options = {}) {
     database,
     codexExecutable: resolved.codexExecutable,
     claudeExecutable: resolved.claudeExecutable,
+    cursorExecutable: resolved.cursorExecutable,
     codexStatePath: resolved.codexStatePath,
     manageTaskboardSkillPath: resolved.skillPath,
     providerIds: resolved.providerIds,

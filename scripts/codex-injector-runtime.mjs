@@ -120,10 +120,12 @@ export function findResidentInjectorPids({
   defaultPort,
   cwdForPid,
 }) {
+  const flags = process.platform === "win32" ? "i" : "";
   const absoluteScript = new RegExp(
-    `(?:^|\\s)${escapeRegExp(injectorPath)}(?=\\s|$)`,
+    `(?:^|\\s)["']?${escapeRegExp(injectorPath)}["']?(?=\\s|$)`,
+    flags,
   );
-  const relativeScript = /(?:^|\s)(?:\.\/)?scripts\/codex-injector\.mjs(?=\s|$)/;
+  const relativeScript = /(?:^|\s)["']?(?:\.[\\/])?scripts[\\/]codex-injector\.mjs["']?(?=\s|$)/i;
   const residents = [];
 
   for (const line of processList.split("\n")) {

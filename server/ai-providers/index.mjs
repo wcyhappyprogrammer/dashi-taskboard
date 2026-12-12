@@ -1,6 +1,7 @@
 import { createAnthropicApiProvider } from "./anthropic.mjs";
 import { createClaudeCodeProvider } from "./claude-code.mjs";
 import { createCodexProvider } from "./codex.mjs";
+import { createCursorCliProvider } from "./cursor-cli.mjs";
 import {
   OPENAI_COMPATIBLE_DEFINITIONS,
   createOpenAiCompatibleProvider,
@@ -10,6 +11,7 @@ import { SANDBOXES } from "./shared.mjs";
 const PROVIDER_ORDER = [
   "codex",
   "claude-code",
+  "cursor-cli",
   "anthropic",
   "deepseek",
   "kimi",
@@ -58,6 +60,10 @@ export function createProviderRegistry(options = {}) {
       executable: options.claudeExecutable ?? processEnv.CLAUDE_EXECUTABLE ?? "claude",
       manageTaskboardSkillPath: options.manageTaskboardSkillPath,
     }),
+    "cursor-cli": () => createCursorCliProvider({
+      executable: options.cursorExecutable ?? processEnv.CURSOR_EXECUTABLE ?? "agent",
+      manageTaskboardSkillPath: options.manageTaskboardSkillPath,
+    }),
     anthropic: () => createAnthropicApiProvider({
       manageTaskboardSkillPath: options.manageTaskboardSkillPath,
       fetchImpl,
@@ -77,13 +83,15 @@ export function createProviderRegistry(options = {}) {
 
   async function resolveProviderConfig(providerId, projectId) {
     if (!configStore) {
-      if (providerId === "codex" || providerId === "claude-code") {
+      if (providerId === "codex" || providerId === "claude-code" || providerId === "cursor-cli") {
         return {
           id: providerId,
           enabled: true,
           executable: providerId === "codex"
             ? (options.codexExecutable ?? processEnv.CODEX_EXECUTABLE ?? "codex")
-            : (options.claudeExecutable ?? processEnv.CLAUDE_EXECUTABLE ?? "claude"),
+            : providerId === "claude-code"
+              ? (options.claudeExecutable ?? processEnv.CLAUDE_EXECUTABLE ?? "claude")
+              : (options.cursorExecutable ?? processEnv.CURSOR_EXECUTABLE ?? "agent"),
         };
       }
       if (providerId === "anthropic") {

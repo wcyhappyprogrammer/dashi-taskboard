@@ -45,6 +45,7 @@ export class AiChatService {
     this.providers = options.providers ?? createProviderRegistry({
       codexExecutable: options.codexExecutable,
       claudeExecutable: options.claudeExecutable,
+      cursorExecutable: options.cursorExecutable,
       codexStatePath: options.codexStatePath,
       manageTaskboardSkillPath: options.manageTaskboardSkillPath,
       processEnv: this.processEnv,

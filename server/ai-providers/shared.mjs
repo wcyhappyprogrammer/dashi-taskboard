@@ -1,6 +1,6 @@
+import { existsSync, readdirSync } from "node:fs";
 import { access, constants } from "node:fs/promises";
-import { spawn } from "node:child_process";
-import { execFile } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
 import { homedir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -12,11 +12,117 @@ export const SANDBOXES = ["read-only", "workspace-write", "danger-full-access"];
 
 const execFileAsync = promisify(execFile);
 
+export function findWindowsCodexPackageRoots() {
+  if (process.platform !== "win32") return [];
+  const baseKey = "HKCU\\Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\Repository\\Packages";
+  const result = spawnSync(
+    "reg.exe",
+    ["query", baseKey, "/k", "/f", "OpenAI.Codex_"],
+    { encoding: "utf8", timeout: 3_000, windowsHide: true },
+  );
+  if (result.status !== 0 || !result.stdout) return [];
+
+  const keys = result.stdout
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.includes("\\OpenAI.Codex_"))
+    .sort()
+    .reverse();
+
+  const roots = [];
+  for (const key of keys) {
+    const valueResult = spawnSync(
+      "reg.exe",
+      ["query", key, "/v", "PackageRootFolder"],
+      { encoding: "utf8", timeout: 3_000, windowsHide: true },
+    );
+    if (valueResult.status !== 0 || !valueResult.stdout) continue;
+    const match = valueResult.stdout.match(/PackageRootFolder\s+REG_\w+\s+(.+)/);
+    if (match?.[1]) roots.push(match[1].trim());
+  }
+  return roots;
+}
+
 export function defaultCodexExecutableCandidates(home = homedir()) {
+  if (process.platform === "win32") {
+    return [
+      ...findWindowsCodexPackageRoots().map((root) => path.join(root, "app", "resources", "codex.exe")),
+      path.join(home, ".codex", "plugins", ".plugin-appserver", "codex.exe"),
+    ];
+  }
   return [
     "/Applications/Codex.app/Contents/Resources/codex",
     path.join(home, ".codex/plugins/.plugin-appserver/codex"),
   ];
+}
+
+function bundledCursorCliEntrypoints(home = homedir(), env = process.env) {
+  const userDataDir = process.platform === "win32"
+    ? path.join(env.APPDATA || path.join(home, "AppData", "Roaming"), "Cursor")
+    : process.platform === "darwin"
+      ? path.join(home, "Library", "Application Support", "Cursor")
+      : path.join(env.XDG_CONFIG_HOME || path.join(home, ".config"), "Cursor");
+  const versionsDir = path.join(
+    userDataDir,
+    "User",
+    "globalStorage",
+    "anysphere.cursor-agent-worker",
+    "agent-cli",
+    ".local",
+    "share",
+    "cursor-agent",
+    "versions",
+  );
+  try {
+    return readdirSync(versionsDir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort()
+      .reverse()
+      .map((version) => path.join(versionsDir, version, "index.js"));
+  } catch {
+    return [];
+  }
+}
+
+export function defaultCursorCliExecutableCandidates(home = homedir(), env = process.env) {
+  const bundled = bundledCursorCliEntrypoints(home, env);
+  if (process.platform === "win32") {
+    const localAppData = env.LOCALAPPDATA || path.join(home, "AppData", "Local");
+    return [
+      path.join(localAppData, "cursor-agent", "agent.exe"),
+      path.join(home, ".local", "bin", "agent.exe"),
+      path.join(home, ".local", "bin", "cursor-agent.exe"),
+      ...bundled,
+    ];
+  }
+  return [
+    path.join(home, ".local", "bin", "agent"),
+    path.join(home, ".local", "bin", "cursor-agent"),
+    "/usr/local/bin/agent",
+    "/opt/homebrew/bin/agent",
+    ...bundled,
+  ];
+}
+
+export function resolveCliInvocation(executable, args = []) {
+  if (typeof executable === "string" && /\.[cm]?js$/i.test(executable)) {
+    const siblingNode = path.join(
+      path.dirname(executable),
+      process.platform === "win32" ? "node.exe" : "node",
+    );
+    return {
+      command: existsSync(siblingNode) ? siblingNode : process.execPath,
+      args: [executable, ...args],
+    };
+  }
+  if (process.platform === "win32" && typeof executable === "string" && /\.(cmd|bat)$/i.test(executable)) {
+    return {
+      command: "cmd.exe",
+      args: ["/d", "/s", "/c", executable, ...args],
+    };
+  }
+  return { command: executable, args };
 }
 
 /**
@@ -32,19 +138,24 @@ export async function resolveCommandExecutable(command, {
   if (value.includes("/") || value.includes("\\")) return value;
 
   try {
-    const { stdout } = await execFileAsync("/usr/bin/which", [value], {
+    const lookupCommand = process.platform === "win32" ? "where.exe" : "/usr/bin/which";
+    const { stdout } = await execFileAsync(lookupCommand, [value], {
       env,
       encoding: "utf8",
       timeout: 2_000,
+      windowsHide: true,
     });
-    const found = stdout.trim().split("\n").find(Boolean);
+    const found = stdout.split(/\r?\n/).map((line) => line.trim()).find(Boolean);
     if (found) return found;
   } catch {}
 
   for (const candidate of candidates) {
     if (typeof candidate !== "string" || !candidate.trim()) continue;
+    const accessMode = process.platform === "win32" || /\.[cm]?js$/i.test(candidate)
+      ? constants.F_OK
+      : constants.X_OK;
     try {
-      await access(candidate, constants.X_OK);
+      await access(candidate, accessMode);
       return candidate;
     } catch {}
   }
@@ -91,6 +202,7 @@ export async function probeExecutable(executable, args, env, timeoutMs = 5_000) 
       encoding: "utf8",
       timeout: timeoutMs,
       maxBuffer: 256 * 1024,
+      windowsHide: true,
     });
     return { available: true };
   } catch (error) {
@@ -156,7 +268,8 @@ export function spawnJsonlProcess({
   stdinMode = "end",
 }) {
   const child = spawn(executable, args, {
-    detached: true,
+    detached: process.platform !== "win32",
+    windowsHide: true,
     cwd,
     env,
     stdio: ["pipe", "pipe", "pipe"],

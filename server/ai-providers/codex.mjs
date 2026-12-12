@@ -70,6 +70,7 @@ function listSkills(codexExecutable, workspacePath, processEnv) {
       cwd: workspacePath,
       env: processEnv,
       stdio: ["pipe", "pipe", "ignore"],
+      windowsHide: true,
     });
     let buffer = "";
     let settled = false;
@@ -208,6 +209,7 @@ export function createCodexProvider(options = {}) {
           encoding: "utf8",
           timeout: 5_000,
           maxBuffer: 256 * 1024,
+          windowsHide: true,
         });
       } catch (error) {
         if (error?.code === "ENOENT") {
@@ -249,6 +251,7 @@ export function createCodexProvider(options = {}) {
           encoding: "utf8",
           timeout: CATALOG_TIMEOUT_MS,
           maxBuffer: CATALOG_MAX_BUFFER,
+          windowsHide: true,
         }),
         listSkills(executable, workspacePath, processEnv),
       ]);

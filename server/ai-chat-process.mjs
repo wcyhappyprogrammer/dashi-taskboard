@@ -348,7 +348,8 @@ export function spawnCodexTurn({
   maxLineBytes = 1_048_576,
 }) {
   const child = spawn(executable, args, {
-    detached: true,
+    detached: process.platform !== "win32",
+    windowsHide: true,
     env,
     stdio: ["pipe", "pipe", "pipe"],
   });

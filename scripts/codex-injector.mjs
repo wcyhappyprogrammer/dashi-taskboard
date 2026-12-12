@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 
 import { resolvePort } from "../server/app.mjs";
+import { findWindowsCodexPackageRoots } from "../server/ai-providers/shared.mjs";
 import {
   parseTaskboardAutomationHostRequest,
   reconcileTaskboardAutomation,
@@ -45,6 +46,14 @@ let quotaPoliciesLoadPromise = null;
 let quotaPoliciesWritePromise = Promise.resolve();
 let quotaPoliciesRestored = false;
 
+function defaultCodexAppPath() {
+  if (process.platform === "win32") {
+    const [root] = findWindowsCodexPackageRoots();
+    return root ? path.join(root, "app", "ChatGPT.exe") : "ChatGPT.exe";
+  }
+  return "/Applications/ChatGPT.app";
+}
+
 function parseArgs(argv) {
   const options = {
     port: defaultCodexDebuggingPort,
@@ -58,7 +67,7 @@ function parseArgs(argv) {
     startupToken: null,
     daemon: false,
     screenshot: null,
-    appPath: "/Applications/ChatGPT.app",
+    appPath: defaultCodexAppPath(),
   };
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -120,6 +129,7 @@ function startTaskboard({ detached }) {
     cwd: projectRoot,
     detached,
     stdio: detached ? "ignore" : "inherit",
+    windowsHide: detached,
   });
 }
 
@@ -185,10 +195,28 @@ function createTaskboardSupervisor({ detached }) {
 }
 
 function codexIsRunning() {
+  if (process.platform === "win32") {
+    const result = spawnSync(
+      "tasklist.exe",
+      ["/FI", "IMAGENAME eq ChatGPT.exe", "/NH", "/FO", "CSV"],
+      { encoding: "utf8", timeout: 5_000, windowsHide: true },
+    );
+    return result.status === 0 && /"ChatGPT\.exe"/i.test(result.stdout || "");
+  }
   return spawnSync("/usr/bin/pgrep", ["-x", "ChatGPT"], { stdio: "ignore" }).status === 0;
 }
 
 function launchCodex(appPath, port) {
+  if (process.platform === "win32") {
+    return spawn(
+      appPath,
+      [
+        `--remote-debugging-port=${port}`,
+        `--remote-allow-origins=http://127.0.0.1:${port}`,
+      ],
+      { stdio: "ignore", detached: true },
+    );
+  }
   return spawn(
     "/usr/bin/open",
     [
@@ -310,8 +338,30 @@ async function codexTargets(port) {
   );
 }
 
+function listWindowsProcesses(filter) {
+  const result = spawnSync(
+    "powershell.exe",
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      `Get-CimInstance Win32_Process -Filter "${filter}" | ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }`,
+    ],
+    { encoding: "utf8", maxBuffer: 4 * 1024 * 1024, timeout: 10_000, windowsHide: true },
+  );
+  return result.status === 0 ? (result.stdout || "") : "";
+}
+
 function codexDebuggingPorts(preferredPort) {
   const ports = new Set([preferredPort]);
+  if (process.platform === "win32") {
+    const output = listWindowsProcesses("Name = 'ChatGPT.exe' OR Name = 'Codex.exe'");
+    for (const line of output.split(/\r?\n/)) {
+      const match = line.match(/--remote-debugging-port=(\d+)/);
+      if (match) ports.add(Number(match[1]));
+    }
+    return [...ports];
+  }
   const processes = spawnSync("/bin/ps", ["-axo", "command="], {
     encoding: "utf8",
     maxBuffer: 4 * 1024 * 1024,
@@ -344,6 +394,19 @@ function processCwd(pid) {
 }
 
 function residentInjectorPids(port) {
+  if (process.platform === "win32") {
+    const output = listWindowsProcesses("Name = 'node.exe'");
+    if (!output) return [];
+    return findResidentInjectorPids({
+      processList: output,
+      currentPid: process.pid,
+      injectorPath,
+      projectRoot,
+      port,
+      defaultPort: defaultCodexDebuggingPort,
+      cwdForPid: () => projectRoot,
+    });
+  }
   const processes = spawnSync("/bin/ps", ["-axo", "pid=,command="], {
     encoding: "utf8",
     maxBuffer: 4 * 1024 * 1024,
@@ -376,6 +439,7 @@ function startResidentInjector(
     cwd: projectRoot,
     detached: true,
     stdio: "ignore",
+    windowsHide: true,
   });
   child.unref();
   return { pid: child.pid, started: true };

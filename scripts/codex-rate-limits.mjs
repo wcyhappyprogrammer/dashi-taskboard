@@ -1,12 +1,20 @@
 import { spawn } from "node:child_process";
 import readline from "node:readline";
 
+import {
+  defaultCodexExecutableCandidates,
+  resolveCommandExecutable,
+} from "../server/ai-providers/shared.mjs";
+
 const REQUEST_TIMEOUT_MS = 8_000;
 
 export async function readCodexQuotaStatus(model) {
   const checkedAt = Date.now();
   try {
-    const session = startAppServer();
+    const codexExecutable = await resolveCommandExecutable("codex", {
+      candidates: defaultCodexExecutableCandidates(),
+    });
+    const session = startAppServer(codexExecutable);
     try {
       await session.request("initialize", {
         clientInfo: { name: "codex-taskboard", version: "0.1.0" },
@@ -29,9 +37,10 @@ export async function readCodexQuotaStatus(model) {
   }
 }
 
-function startAppServer() {
-  const child = spawn("codex", ["app-server", "--stdio"], {
+function startAppServer(codexExecutable) {
+  const child = spawn(codexExecutable, ["app-server", "--stdio"], {
     stdio: ["pipe", "pipe", "ignore"],
+    windowsHide: true,
   });
   const pending = new Map();
   let sequence = 0;

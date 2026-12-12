@@ -1,6 +1,7 @@
 const PROVIDER_LABELS = {
   codex: "Codex",
   "claude-code": "Claude Code",
+  "cursor-cli": "Cursor CLI",
   anthropic: "Anthropic",
   deepseek: "DeepSeek",
   kimi: "Kimi",

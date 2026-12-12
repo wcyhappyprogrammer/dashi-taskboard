@@ -14,6 +14,7 @@ const TICK_MS = 15_000;
 const PROVIDER_IDS = new Set([
   "codex",
   "claude-code",
+  "cursor-cli",
   "anthropic",
   "deepseek",
   "kimi",

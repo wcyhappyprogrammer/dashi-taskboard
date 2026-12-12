@@ -29,6 +29,7 @@ interface AiProviderSettingsProps {
 const PROVIDER_ORDER: AiChatProviderId[] = [
   "codex",
   "claude-code",
+  "cursor-cli",
   "anthropic",
   "deepseek",
   "kimi",
@@ -102,6 +103,19 @@ const PROVIDER_GUIDES: Record<AiChatProviderId, ProviderGuide> = {
     links: [
       { label: "安装 Claude Code", href: "https://code.claude.com/docs/en/install" },
       { label: "使用概览", href: "https://code.claude.com/docs/en/overview" },
+    ],
+  },
+  "cursor-cli": {
+    summary: "Cursor CLI（agent）通过本机 CLI 或 Cursor 桌面端内置 Agent CLI 接入，需先登录 Cursor 账号或配置 CURSOR_API_KEY。",
+    steps: [
+      "安装 Cursor CLI（或已安装 Cursor 桌面端时会自动探测内置 agent-cli）。",
+      "在本页点击「登录」完成 Cursor 浏览器授权（或设置环境变量 CURSOR_API_KEY），完成后点「检测连接」。",
+      "CLI 路径通常可留默认 agent；如需指定可填写可执行文件或内置 index.js 的绝对路径。",
+    ],
+    installCommand: "curl https://cursor.com/install -fsS | bash",
+    links: [
+      { label: "Cursor CLI 文档", href: "https://cursor.com/docs/cli/overview" },
+      { label: "安装 Cursor", href: "https://cursor.com/downloads" },
     ],
   },
   anthropic: {
@@ -251,7 +265,9 @@ export function AiProviderSettings({
   const [testResult, setTestResult] = useState<AiProviderTestResult | null>(null);
   const [loginResult, setLoginResult] = useState<AiProviderLoginResult | null>(null);
   const [copiedInstall, setCopiedInstall] = useState(false);
-  const supportsCliLogin = selectedProvider === "codex" || selectedProvider === "claude-code";
+  const supportsCliLogin = selectedProvider === "codex"
+    || selectedProvider === "claude-code"
+    || selectedProvider === "cursor-cli";
 
   async function copyInstallCommand(command: string) {
     try {
@@ -362,7 +378,7 @@ export function AiProviderSettings({
     const patch: Record<string, unknown> = {
       enabled: draft.enabled === true,
     };
-    if (selectedProvider === "codex" || selectedProvider === "claude-code") {
+    if (selectedProvider === "codex" || selectedProvider === "claude-code" || selectedProvider === "cursor-cli") {
       patch.executable = String(draft.executable || "") || null;
       patch.defaultModel = String(draft.defaultModel || "") || null;
       patch.reasoningEffort = String(draft.reasoningEffort || "") || null;
@@ -656,7 +672,7 @@ export function AiProviderSettings({
                 </button>
               </label>
 
-              {(selectedProvider === "codex" || selectedProvider === "claude-code") && (
+              {(selectedProvider === "codex" || selectedProvider === "claude-code" || selectedProvider === "cursor-cli") && (
                 <>
                   <label className="ai-provider-field">
                     <span>

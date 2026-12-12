@@ -65,6 +65,7 @@ type MenuName = "model" | "provider-list" | "model-list" | "effort-list" | "sand
 const PROVIDER_LABELS: Record<AiChatProviderId, string> = {
   codex: "Codex",
   "claude-code": "Claude Code",
+  "cursor-cli": "Cursor CLI",
   anthropic: "Anthropic",
   deepseek: "DeepSeek",
   kimi: "Kimi",

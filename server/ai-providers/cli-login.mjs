@@ -23,8 +23,18 @@ function killLogin(providerId) {
 }
 
 async function openUrl(url) {
+  if (typeof url !== "string" || !/^https?:\/\//i.test(url.trim())) {
+    return false;
+  }
   try {
-    await execFileAsync("open", [url], { timeout: 5_000 });
+    if (process.platform === "win32") {
+      await execFileAsync("rundll32.exe", ["url.dll,FileProtocolHandler", url.trim()], {
+        timeout: 5_000,
+        windowsHide: true,
+      });
+      return true;
+    }
+    await execFileAsync("open", [url.trim()], { timeout: 5_000 });
     return true;
   } catch {
     return false;
@@ -137,6 +147,7 @@ export function startCliLogin({
     const child = spawn(executable, args, {
       env,
       stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true,
     });
     let buffer = "";
     let settled = false;
@@ -258,6 +269,7 @@ export async function readClaudeAuthStatus(executable, env = process.env) {
       encoding: "utf8",
       timeout: 8_000,
       maxBuffer: 256 * 1024,
+      windowsHide: true,
     });
     const text = String(stdout || stderr || "").trim();
     const parsed = JSON.parse(text);
@@ -303,6 +315,7 @@ export async function readCodexAuthStatus(executable, env = process.env) {
       encoding: "utf8",
       timeout: 8_000,
       maxBuffer: 256 * 1024,
+      windowsHide: true,
     });
     const text = String(stdout || stderr || "").trim();
     const loggedIn = /logged in/i.test(text) && !/not logged in/i.test(text);
@@ -318,5 +331,47 @@ export async function readCodexAuthStatus(executable, env = process.env) {
     const detail = cappedText(error?.stderr || error?.message || String(error));
     const loggedIn = /logged in/i.test(detail) && !/not logged in/i.test(detail);
     return { loggedIn, detail: loggedIn ? detail : (detail || "未登录，请先点击「登录」"), raw: detail };
+  }
+}
+
+export async function readCursorCliAuthStatus(invocation, env = process.env) {
+  const command = typeof invocation === "string" ? invocation : invocation?.command;
+  const args = typeof invocation === "string" ? ["status"] : (invocation?.args ?? ["status"]);
+  if (
+    (typeof env?.CURSOR_API_KEY === "string" && env.CURSOR_API_KEY.trim())
+    || (typeof env?.GROK_BUILD_API_KEY === "string" && env.GROK_BUILD_API_KEY.trim())
+  ) {
+    return { loggedIn: true, detail: "已通过环境变量 API Key 鉴权", raw: "api-key" };
+  }
+  try {
+    const { stdout, stderr } = await execFileAsync(command, args, {
+      env,
+      encoding: "utf8",
+      timeout: 8_000,
+      maxBuffer: 256 * 1024,
+      windowsHide: true,
+    });
+    const text = stripAnsi(`${stdout || ""}\n${stderr || ""}`).trim();
+    const loggedIn = /logged in|authenticated/i.test(text)
+      && !/not logged in|unauthenticated|partially authenticated/i.test(text);
+    const firstLine = text.split(/\r?\n/).map((line) => line.trim()).find(Boolean);
+    return {
+      loggedIn,
+      detail: loggedIn ? cappedText(firstLine || "已登录") : (cappedText(firstLine) || "未登录，请先点击「登录」"),
+      raw: text,
+    };
+  } catch (error) {
+    if (error?.code === "ENOENT") {
+      return { loggedIn: false, detail: `Executable '${command}' was not found`, raw: null };
+    }
+    const text = stripAnsi(error?.stdout || error?.stderr || error?.message || String(error)).trim();
+    const loggedIn = /logged in|authenticated/i.test(text)
+      && !/not logged in|unauthenticated|partially authenticated/i.test(text);
+    const firstLine = text.split(/\r?\n/).map((line) => line.trim()).find(Boolean);
+    return {
+      loggedIn,
+      detail: cappedText(firstLine) || "未登录，请先点击「登录」",
+      raw: text,
+    };
   }
 }

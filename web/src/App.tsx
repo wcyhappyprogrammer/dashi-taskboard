@@ -334,6 +334,7 @@ function readProjectAutomations(): ProjectAutomations {
       const provider = candidate.provider;
       const hasProvider = provider === "codex"
         || provider === "claude-code"
+        || provider === "cursor-cli"
         || provider === "anthropic"
         || provider === "deepseek"
         || provider === "kimi"

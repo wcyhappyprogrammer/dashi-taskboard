@@ -4,6 +4,7 @@ import { ApiError } from "./database.mjs";
 import { createSecretStore, SecretStoreError } from "./secret-store.mjs";
 import {
   defaultCodexExecutableCandidates,
+  defaultCursorCliExecutableCandidates,
   resolveCommandExecutable,
 } from "./ai-providers/shared.mjs";
 
@@ -11,6 +12,7 @@ const CONFIG_VERSION = 1;
 const PROVIDER_IDS = [
   "codex",
   "claude-code",
+  "cursor-cli",
   "anthropic",
   "deepseek",
   "kimi",
@@ -40,6 +42,12 @@ const PROVIDER_META = {
     supportsSkills: false,
     supportsSandbox: true,
     defaultExecutable: "claude",
+  },
+  "cursor-cli": {
+    displayName: "Cursor CLI",
+    supportsSkills: false,
+    supportsSandbox: true,
+    defaultExecutable: "agent",
   },
   anthropic: {
     displayName: "Anthropic API",
@@ -192,7 +200,7 @@ function sanitizeProviderPatch(providerId, input = {}) {
   const enabled = optionalBoolean(input.enabled, "enabled");
   if (enabled !== undefined) patch.enabled = enabled;
 
-  if (providerId === "codex" || providerId === "claude-code") {
+  if (providerId === "codex" || providerId === "claude-code" || providerId === "cursor-cli") {
     const executable = optionalString(input.executable, "executable", { maxLength: 1024, allowEmpty: true });
     if (executable !== undefined) patch.executable = executable || null;
     const defaultModel = optionalString(input.defaultModel, "defaultModel", { maxLength: 128, allowEmpty: true });
@@ -327,6 +335,11 @@ function mergeProviderConfig(providerId, globalPatch = {}, projectPatch = {}, en
   } else if (providerId === "claude-code") {
     pick("executable", env.CLAUDE_EXECUTABLE, meta.defaultExecutable);
     pick("defaultModel", null, "sonnet");
+    pick("reasoningEffort", null, "medium");
+    pick("sandbox", null, "workspace-write");
+  } else if (providerId === "cursor-cli") {
+    pick("executable", env.CURSOR_EXECUTABLE, meta.defaultExecutable);
+    pick("defaultModel", null, "auto");
     pick("reasoningEffort", null, "medium");
     pick("sandbox", null, "workspace-write");
   } else if (isApiKeyProvider(providerId)) {
@@ -501,6 +514,11 @@ export function createAiProviderConfigStore(options = {}) {
           env: processEnv,
           candidates: defaultCodexExecutableCandidates(),
         });
+      } else if (providerId === "cursor-cli" && merged.executable) {
+        merged.executable = await resolveCommandExecutable(merged.executable, {
+          env: processEnv,
+          candidates: defaultCursorCliExecutableCandidates(undefined, processEnv),
+        });
       }
       const apiKey = isApiKeyProvider(providerId)
         ? await resolveSecret(projectId ? "project" : "global", projectId, providerId)
@@ -558,6 +576,11 @@ export function createAiProviderConfigStore(options = {}) {
         merged.executable = await resolveCommandExecutable(merged.executable, {
           env: processEnv,
           candidates: defaultCodexExecutableCandidates(),
+        });
+      } else if (providerId === "cursor-cli" && merged.executable) {
+        merged.executable = await resolveCommandExecutable(merged.executable, {
+          env: processEnv,
+          candidates: defaultCursorCliExecutableCandidates(undefined, processEnv),
         });
       }
       if (isApiKeyProvider(providerId)) {

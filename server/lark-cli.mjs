@@ -340,6 +340,7 @@ export function createLarkCliService(options = {}) {
           encoding: "utf8",
           timeout: 5_000,
           maxBuffer: 256 * 1024,
+          windowsHide: true,
         });
         return { executable, installed: true };
       } catch (error) {
@@ -374,6 +375,7 @@ export function createLarkCliService(options = {}) {
         encoding: "utf8",
         timeout: timeoutMs,
         maxBuffer: 4 * 1024 * 1024,
+        windowsHide: true,
       });
       const envelope = parseJsonEnvelope(stdout, stderr);
       if (!envelope) {
@@ -713,6 +715,7 @@ export function createLarkCliService(options = {}) {
           encoding: "utf8",
           timeout: 120_000,
           maxBuffer: 4 * 1024 * 1024,
+          windowsHide: true,
         },
       );
       await ensureLoaded();

@@ -60,6 +60,7 @@ export type AiChatRunStatus = "running" | "completed" | "failed" | "interrupted"
 export type AiChatProviderId =
   | "codex"
   | "claude-code"
+  | "cursor-cli"
   | "anthropic"
   | "deepseek"
   | "kimi"
