@@ -1773,6 +1773,7 @@ export function createTaskboardServer(options = {}) {
           assertNoQuery(url.searchParams, "PUT /api/local/ai-providers/config");
           const input = parseAiProviderConfigSave(await readJson(request));
           const config = await aiProviderConfig.saveProviderConfig(input);
+          aiChat.providers.invalidateCatalogCache();
           return sendJson(response, 200, config);
         }
         if (request.method === "DELETE") {
@@ -1794,6 +1795,7 @@ export function createTaskboardServer(options = {}) {
             projectId,
             provider,
           });
+          aiChat.providers.invalidateCatalogCache();
           return sendJson(response, 200, config);
         }
         return methodNotAllowed(response, ["GET", "PUT", "DELETE"]);

@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { ApiError } from "./database.mjs";
 import {
   cappedText,
+  resolveCliInvocation,
   resolveCommandExecutable,
 } from "./ai-providers/shared.mjs";
 
@@ -335,7 +336,8 @@ export function createLarkCliService(options = {}) {
       return { executable, installed: true };
     } catch {
       try {
-        await execFileAsync(executable, ["--version"], {
+        const probe = resolveCliInvocation(executable, ["--version"]);
+        await execFileAsync(probe.command, probe.args, {
           env,
           encoding: "utf8",
           timeout: 5_000,
@@ -369,8 +371,9 @@ export function createLarkCliService(options = {}) {
     if (!argv.includes("--json") && !argv.includes("--format")) {
       argv.push("--json");
     }
+    const invocation = resolveCliInvocation(discovered.executable, argv);
     try {
-      const { stdout, stderr } = await execFileAsync(discovered.executable, argv, {
+      const { stdout, stderr } = await execFileAsync(invocation.command, invocation.args, {
         env,
         encoding: "utf8",
         timeout: timeoutMs,

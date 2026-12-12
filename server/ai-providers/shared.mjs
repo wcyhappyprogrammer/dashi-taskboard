@@ -125,9 +125,27 @@ export function resolveCliInvocation(executable, args = []) {
   return { command: executable, args };
 }
 
+const WINDOWS_EXECUTABLE_EXT = /\.(exe|cmd|bat|com)$/i;
+
+// npm global installs a POSIX shell shim with no extension, and `where.exe`
+// lists that file before `name.cmd`. Node cannot spawn the shim (ENOENT), and
+// on current Node it also refuses to spawn `.cmd` directly (EINVAL).
+function pickWindowsCommand(paths) {
+  for (const found of paths) {
+    if (WINDOWS_EXECUTABLE_EXT.test(found)) return found;
+    if (!path.extname(found)) {
+      for (const ext of [".cmd", ".exe", ".bat", ".com"]) {
+        const sibling = `${found}${ext}`;
+        if (existsSync(sibling)) return sibling;
+      }
+    }
+  }
+  return paths.find(Boolean) ?? "";
+}
+
 /**
  * Resolve a bare CLI name via PATH, then optional known install locations.
- * Absolute/relative paths are returned unchanged.
+ * On Windows, extensionless npm shims are upgraded to the adjacent .cmd/.exe.
  */
 export async function resolveCommandExecutable(command, {
   env = process.env,
@@ -135,7 +153,10 @@ export async function resolveCommandExecutable(command, {
 } = {}) {
   const value = typeof command === "string" ? command.trim() : "";
   if (!value) return value;
-  if (value.includes("/") || value.includes("\\")) return value;
+  if (value.includes("/") || value.includes("\\")) {
+    if (process.platform !== "win32") return value;
+    return pickWindowsCommand([value]) || value;
+  }
 
   try {
     const lookupCommand = process.platform === "win32" ? "where.exe" : "/usr/bin/which";
@@ -145,8 +166,13 @@ export async function resolveCommandExecutable(command, {
       timeout: 2_000,
       windowsHide: true,
     });
-    const found = stdout.split(/\r?\n/).map((line) => line.trim()).find(Boolean);
-    if (found) return found;
+    const found = stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    if (process.platform === "win32") {
+      const picked = pickWindowsCommand(found);
+      if (picked) return picked;
+    } else if (found[0]) {
+      return found[0];
+    }
   } catch {}
 
   for (const candidate of candidates) {

@@ -73,6 +73,7 @@ const DEFAULT_OPTIONS: AutomationOptions = {
 const INTERVAL_PRESETS = [1, 5, 10, 15, 30, 60, 120];
 const MIN_INTERVAL = 1;
 const MAX_INTERVAL = 180;
+const NATIVE_MODEL_SELECT_LIMIT = 24;
 
 const PROVIDER_LABELS: Record<AiChatProviderId, string> = {
   codex: "Codex",
@@ -244,7 +245,8 @@ export function ProjectAutomationMenu({
         setOpen(false);
       }
     }
-    function closeFromViewportChange() {
+    function closeFromViewportChange(event: Event) {
+      if (event.target instanceof Node && menuRef.current?.contains(event.target)) return;
       setOpen(false);
     }
     function closeFromEscape(event: KeyboardEvent) {
@@ -466,16 +468,25 @@ export function ProjectAutomationMenu({
           )}
           <label className="project-automation-field">
             <span>模型</span>
-            <select
-              value={selectedModel?.slug ?? ""}
-              disabled={disabled || providerModels.length === 0}
-              onChange={(event) => chooseModel(event.target.value)}
-            >
-              {providerModels.length === 0 && <option value="">暂无模型</option>}
-              {providerModels.map((model) => (
-                <option key={model.slug} value={model.slug}>{model.displayName}</option>
-              ))}
-            </select>
+            {providerModels.length > NATIVE_MODEL_SELECT_LIMIT ? (
+              <AutomationModelPicker
+                models={providerModels}
+                selectedSlug={selectedModel?.slug ?? ""}
+                disabled={disabled || providerModels.length === 0}
+                onChoose={chooseModel}
+              />
+            ) : (
+              <select
+                value={selectedModel?.slug ?? ""}
+                disabled={disabled || providerModels.length === 0}
+                onChange={(event) => chooseModel(event.target.value)}
+              >
+                {providerModels.length === 0 && <option value="">暂无模型</option>}
+                {providerModels.map((model) => (
+                  <option key={model.slug} value={model.slug}>{model.displayName}</option>
+                ))}
+              </select>
+            )}
           </label>
         </>
       ) : (
@@ -570,6 +581,74 @@ export function ProjectAutomationMenu({
       </button>
       {menu}
     </>
+  );
+}
+
+function AutomationModelPicker({
+  models,
+  selectedSlug,
+  disabled,
+  onChoose,
+}: {
+  models: Array<{ slug: string; displayName: string }>;
+  selectedSlug: string;
+  disabled: boolean;
+  onChoose: (slug: string) => void;
+}) {
+  const selected = models.find((model) => model.slug === selectedSlug) ?? null;
+  const [query, setQuery] = useState("");
+  const [listOpen, setListOpen] = useState(false);
+  const matches = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    const pool = needle
+      ? models.filter((model) => (
+        model.displayName.toLowerCase().includes(needle)
+        || model.slug.toLowerCase().includes(needle)
+      ))
+      : models;
+    return pool.slice(0, 12);
+  }, [models, query]);
+
+  return (
+    <div className="project-automation-model-search">
+      <input
+        type="text"
+        value={listOpen ? query : (selected?.displayName ?? "")}
+        disabled={disabled}
+        placeholder="搜索模型"
+        aria-label="模型"
+        onFocus={() => {
+          setListOpen(true);
+          setQuery("");
+        }}
+        onChange={(event) => {
+          setQuery(event.target.value);
+          setListOpen(true);
+        }}
+        onBlur={() => setListOpen(false)}
+      />
+      {listOpen && !disabled && (
+        <div className="project-automation-model-results" role="listbox" aria-label="模型搜索结果">
+          {matches.map((model) => (
+            <button
+              key={model.slug}
+              type="button"
+              role="option"
+              aria-selected={model.slug === selectedSlug}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                onChoose(model.slug);
+                setListOpen(false);
+                setQuery("");
+              }}
+            >
+              {model.displayName}
+            </button>
+          ))}
+          {matches.length === 0 && <span>没有匹配的模型</span>}
+        </div>
+      )}
+    </div>
   );
 }
 

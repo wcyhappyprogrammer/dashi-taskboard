@@ -1272,6 +1272,50 @@ kbd {
   flex: 0 0 auto;
 }
 
+.project-automation-model-search {
+  position: relative;
+  flex: 1;
+  min-width: 98px;
+  max-width: 190px;
+}
+
+.project-automation-model-search input {
+  width: 100%;
+}
+
+.project-automation-model-results {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 4px);
+  right: 0;
+  width: 220px;
+  max-height: 220px;
+  overflow: auto;
+  padding: 4px;
+  border: var(--border-hairline) solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface-raised);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.14);
+}
+
+.project-automation-model-results button,
+.project-automation-model-results span {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+}
+
+.project-automation-model-results button:hover,
+.project-automation-model-results button[aria-selected="true"] {
+  background: var(--surface-hover);
+}
+
 .project-automation-field select,
 .project-automation-field input[type="text"],
 .project-automation-field input[type="number"] {

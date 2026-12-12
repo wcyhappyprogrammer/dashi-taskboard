@@ -681,6 +681,7 @@ export function App() {
   const revisionPollingInterval = getRevisionPollingInterval(taskboardMetadata);
   const pendingAutomationRequestsRef = useRef(new Map<string, PendingAutomationRequest>());
   const automationRequestInFlightRef = useRef(false);
+  const automationEpochRef = useRef(0);
   const projectAutomationsRef = useRef(projectAutomations);
 
   const setAnnouncement = useCallback((message: string) => {
@@ -987,13 +988,14 @@ export function App() {
     }
     if (!selectedProjectId || !automationProjectContext.codexProjectId || automationRequestInFlightRef.current) return;
     const stored = projectAutomationsRef.current[selectedProjectId];
+    const epoch = automationEpochRef.current;
     automationRequestInFlightRef.current = true;
-    setAutomationPending(true);
     setAutomationError(null);
     try {
       const catalog = automationProjectContext.mode === "local"
-        ? (await refreshAutomationCatalog(selectedProjectId))
+        ? (automationCatalog ?? await refreshAutomationCatalog(selectedProjectId))
         : automationCatalog;
+      if (epoch !== automationEpochRef.current) return;
       const base = stored ?? {
         status: "PAUSED" as const,
         ...DEFAULT_AUTOMATION_OPTIONS,
@@ -1006,6 +1008,7 @@ export function App() {
         options,
         stored?.automationId,
       );
+      if (epoch !== automationEpochRef.current) return;
       const items = Array.isArray(response.items)
         ? response.items.filter(isAutomationHostItem)
         : [];
@@ -1057,10 +1060,13 @@ export function App() {
         lastRun: item.lastRun ?? response.policy?.lastRun ?? stored.lastRun ?? null,
       });
     } catch (error) {
-      setAutomationError(error instanceof Error ? error.message : "无法读取自动化状态");
+      if (epoch === automationEpochRef.current) {
+        setAutomationError(error instanceof Error ? error.message : "无法读取自动化状态");
+      }
     } finally {
-      automationRequestInFlightRef.current = false;
-      setAutomationPending(false);
+      if (epoch === automationEpochRef.current) {
+        automationRequestInFlightRef.current = false;
+      }
     }
   }, [
     automationCatalog,
@@ -1084,8 +1090,8 @@ export function App() {
       !selectedProjectId
       || automationProjectContext.unavailableReason
       || !automationProjectContext.codexProjectId
-      || automationRequestInFlightRef.current
     ) return;
+    const epoch = ++automationEpochRef.current;
     const previousRecord = stored;
     automationRequestInFlightRef.current = true;
     setAutomationPending(true);
@@ -1104,6 +1110,7 @@ export function App() {
         ?? nextOptions.provider
         ?? stored?.provider
       );
+      if (epoch !== automationEpochRef.current) return;
       writeProjectAutomation(selectedProjectId, {
         automationId: item?.id,
         codexProjectId: automationProjectContext.codexProjectId,
@@ -1118,11 +1125,14 @@ export function App() {
         lastRun: item?.lastRun ?? response.policy?.lastRun ?? stored?.lastRun ?? null,
       });
     } catch (error) {
+      if (epoch !== automationEpochRef.current) return;
       writeProjectAutomation(selectedProjectId, previousRecord);
       setAutomationError(error instanceof Error ? error.message : "无法更新自动化");
     } finally {
-      automationRequestInFlightRef.current = false;
-      setAutomationPending(false);
+      if (epoch === automationEpochRef.current) {
+        automationRequestInFlightRef.current = false;
+        setAutomationPending(false);
+      }
     }
   }, [
     automationCatalog,
@@ -2319,9 +2329,7 @@ export function App() {
                   ?? selectedProject?.workspacePath
                   ?? null
                 }
-                onOpen={() => {
-                  void reconcileProjectAutomation();
-                }}
+                onOpen={() => {}}
                 onChange={(options) => void saveProjectAutomation(options)}
                 onSaveWorkspace={async (workspacePath) => {
                   if (!selectedProjectId) return;

@@ -42,6 +42,100 @@ function resolveEnvBaseUrl(processEnv, definition) {
   return definition.defaultBaseUrl;
 }
 
+async function loadProviderCatalog({
+  providers,
+  resolveProviderConfig,
+  database,
+  projectId,
+  env,
+}) {
+  const loaded = await Promise.all(providers.map(async (provider) => {
+    const providerConfig = await resolveProviderConfig(provider.id, projectId);
+    const defaultsEntry = {
+      model: providerConfig.defaultModel ?? null,
+      reasoningEffort: providerConfig.reasoningEffort ?? null,
+      sandbox: providerConfig.sandbox ?? null,
+    };
+    if (providerConfig.enabled === false) {
+      return {
+        defaultsEntry,
+        entry: {
+          id: provider.id,
+          displayName: provider.displayName,
+          available: false,
+          reason: "Disabled in AI provider settings",
+          enabled: false,
+          supportsSkills: provider.supportsSkills === true,
+          supportsSandbox: provider.supportsSandbox === true,
+        },
+        models: [],
+        skills: [],
+        sandboxes: [],
+      };
+    }
+    const availability = await provider.probeAvailability(env, providerConfig);
+    const entry = {
+      id: provider.id,
+      displayName: provider.displayName,
+      available: availability.available,
+      enabled: true,
+      ...(availability.reason ? { reason: availability.reason } : {}),
+      supportsSkills: provider.supportsSkills === true,
+      supportsSandbox: provider.supportsSandbox === true,
+    };
+    if (!availability.available) {
+      return { defaultsEntry, entry, models: [], skills: [], sandboxes: [] };
+    }
+    try {
+      const catalog = await provider.discoverCatalog({
+        database,
+        projectId,
+        processEnv: env,
+        providerConfig,
+      });
+      return {
+        defaultsEntry,
+        entry,
+        models: (catalog.models ?? []).map((model) => ({
+          ...model,
+          provider: model.provider ?? provider.id,
+        })),
+        skills: (catalog.skills ?? []).map((skill) => ({
+          ...skill,
+          provider: skill.provider ?? provider.id,
+        })),
+        sandboxes: catalog.sandboxes ?? [],
+      };
+    } catch (error) {
+      entry.available = false;
+      entry.reason = error instanceof Error ? error.message : String(error);
+      return { defaultsEntry, entry, models: [], skills: [], sandboxes: [] };
+    }
+  }));
+
+  const defaults = {};
+  const providerEntries = [];
+  const models = [];
+  const skills = [];
+  const sandboxSet = new Set();
+  for (const item of loaded) {
+    const providerId = item.entry.id;
+    defaults[providerId] = item.defaultsEntry;
+    providerEntries.push(item.entry);
+    models.push(...item.models);
+    skills.push(...item.skills);
+    for (const sandbox of item.sandboxes) sandboxSet.add(sandbox);
+  }
+  const listedSandboxes = SANDBOXES.filter((sandbox) => sandboxSet.has(sandbox));
+  return {
+    providers: providerEntries,
+    models,
+    skills,
+    sandboxes: listedSandboxes.length > 0 ? listedSandboxes : [...sandboxSet],
+    defaults,
+  };
+}
+
 export function createProviderRegistry(options = {}) {
   const processEnv = options.processEnv ?? process.env;
   const configStore = options.configStore ?? null;
@@ -80,6 +174,14 @@ export function createProviderRegistry(options = {}) {
   const providers = requestedIds
     .map((id) => factories[id]?.())
     .filter(Boolean);
+  const catalogCache = new Map();
+  let catalogCacheGeneration = 0;
+  const CATALOG_CACHE_TTL_MS = 120_000;
+
+  function invalidateCatalogCache() {
+    catalogCacheGeneration += 1;
+    catalogCache.clear();
+  }
 
   async function resolveProviderConfig(providerId, projectId) {
     if (!configStore) {
@@ -129,79 +231,36 @@ export function createProviderRegistry(options = {}) {
       return resolveProviderConfig(providerId, projectId);
     },
 
+    invalidateCatalogCache,
+
     async getCatalog({ database, projectId, processEnv: env = processEnv }) {
-      const providerEntries = [];
-      const models = [];
-      const skills = [];
-      const sandboxSet = new Set();
-      const defaults = {};
+      const cacheKey = String(projectId ?? "");
+      const cached = catalogCache.get(cacheKey);
+      if (cached?.value && cached.expiresAt > Date.now()) return cached.value;
+      if (cached?.pending) return cached.pending;
 
-      for (const provider of providers) {
-        const providerConfig = await resolveProviderConfig(provider.id, projectId);
-        defaults[provider.id] = {
-          model: providerConfig.defaultModel ?? null,
-          reasoningEffort: providerConfig.reasoningEffort ?? null,
-          sandbox: providerConfig.sandbox ?? null,
-        };
-        if (providerConfig.enabled === false) {
-          providerEntries.push({
-            id: provider.id,
-            displayName: provider.displayName,
-            available: false,
-            reason: "Disabled in AI provider settings",
-            enabled: false,
-            supportsSkills: provider.supportsSkills === true,
-            supportsSandbox: provider.supportsSandbox === true,
+      const generation = catalogCacheGeneration;
+      const pending = loadProviderCatalog({
+        providers,
+        resolveProviderConfig,
+        database,
+        projectId,
+        env,
+      }).then((value) => {
+        if (generation === catalogCacheGeneration) {
+          catalogCache.set(cacheKey, {
+            value,
+            expiresAt: Date.now() + CATALOG_CACHE_TTL_MS,
           });
-          continue;
         }
-        const availability = await provider.probeAvailability(env, providerConfig);
-        providerEntries.push({
-          id: provider.id,
-          displayName: provider.displayName,
-          available: availability.available,
-          enabled: true,
-          ...(availability.reason ? { reason: availability.reason } : {}),
-          supportsSkills: provider.supportsSkills === true,
-          supportsSandbox: provider.supportsSandbox === true,
-        });
-        if (!availability.available) continue;
-        try {
-          const catalog = await provider.discoverCatalog({
-            database,
-            projectId,
-            processEnv: env,
-            providerConfig,
-          });
-          for (const model of catalog.models ?? []) {
-            models.push({
-              ...model,
-              provider: model.provider ?? provider.id,
-            });
-          }
-          for (const skill of catalog.skills ?? []) {
-            skills.push({
-              ...skill,
-              provider: skill.provider ?? provider.id,
-            });
-          }
-          for (const sandbox of catalog.sandboxes ?? []) sandboxSet.add(sandbox);
-        } catch (error) {
-          const entry = providerEntries.at(-1);
-          entry.available = false;
-          entry.reason = error instanceof Error ? error.message : String(error);
-        }
-      }
-
-      return {
-        providers: providerEntries,
-        models,
-        skills,
-        sandboxes: SANDBOXES.filter((sandbox) => sandboxSet.has(sandbox)).length > 0
-          ? SANDBOXES.filter((sandbox) => sandboxSet.has(sandbox))
-          : [...sandboxSet],
-        defaults,
-      };
+        return value;
+      }).catch((error) => {
+        const current = catalogCache.get(cacheKey);
+        if (current?.pending === pending) catalogCache.delete(cacheKey);
+        throw error;
+      });
+      catalogCache.set(cacheKey, { pending, expiresAt: 0 });
+      return pending;
     },
 
     async testProvider({
